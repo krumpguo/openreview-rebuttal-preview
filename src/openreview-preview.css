@@ -1,0 +1,36 @@
+/* Preview styles adapted from OpenReview, © 2019–2026 OpenReview (AGPL-3.0-or-later). */
+.openreview-preview {
+  --or-unit: 16px;
+  color: #333;
+  font: calc(.875 * var(--or-unit))/1.428571 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  overflow-wrap: break-word;
+  white-space: normal;
+}
+.openreview-preview :is(h1, h2, h3, h4, h5, h6) { color: #2c3a4a; line-height: 1.1; margin: 0 0 calc(.5 * var(--or-unit)); }
+.openreview-preview h1 { font-size: calc(1.375 * var(--or-unit)); font-weight: bold; }
+.openreview-preview h2 { font-size: calc(1.25 * var(--or-unit)); }
+.openreview-preview h3 { font-size: var(--or-unit); }
+.openreview-preview :is(h2, h3) { font-weight: 500; }
+.openreview-preview :is(h4, h5, h6) { font-size: calc(.75 * var(--or-unit)); font-weight: normal; }
+.openreview-preview :is(p, ol, ul, pre, blockquote, table) { margin: 0 0 calc(.5 * var(--or-unit)); }
+.openreview-preview strong { color: #2c3a4a; }
+.openreview-preview :is(ol, ul) { padding-left: calc(1.5 * var(--or-unit)); }
+.openreview-preview li :is(p, ol, ul) { margin-bottom: calc(.125 * var(--or-unit)); }
+.openreview-preview hr { border: 0; border-top: 1px solid #eee; margin: calc(.5 * var(--or-unit)) 0; }
+.openreview-preview code { padding: 2px 4px; font: 90% Menlo, Monaco, Consolas, monospace; color: #8c1b13; background: #f9f2f4; border-radius: 4px; }
+.openreview-preview pre { overflow: auto; padding: calc(.25 * var(--or-unit)) calc(.5 * var(--or-unit)); background: #f5f5f5; border: 1px solid #ccc; }
+.openreview-preview pre code { padding: 0; font-size: calc(.75 * var(--or-unit)); color: #333; background: transparent; }
+.openreview-preview img.icon { width: var(--or-unit); height: var(--or-unit); }
+.openreview-preview blockquote { font-size: calc(.75 * var(--or-unit)); padding: calc(.25 * var(--or-unit)) calc(.5 * var(--or-unit)); border-left: 5px solid #ccc; }
+.openreview-preview blockquote p { margin-bottom: 0; }
+.openreview-preview table { max-width: 100%; border-collapse: collapse; }
+.openreview-preview tr > :is(th, td) { padding: calc(.25 * var(--or-unit)); vertical-align: top; border-top: 1px solid #ddd; }
+.openreview-preview thead > tr > th { vertical-align: bottom; border-top: 0; border-bottom: 2px solid #ddd; }
+.openreview-preview th:not([align]) { text-align: left; }
+.openreview-preview a { color: #3e6775; text-decoration: none; }
+.openreview-preview a:hover { color: #3f6978; text-decoration: none; }
+.openreview-preview .empty-preview { color: #616161; }
+@media (max-width: 767px) {
+  .openreview-preview { --or-unit: 14px; }
+  .openreview-preview :is(h1, h2, h3) { letter-spacing: -.5px; }
+}

@@ -1,0 +1,4 @@
+node_modules/
+dist/
+public/mathjax/
+.DS_Store

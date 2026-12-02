@@ -1,0 +1,33 @@
+# Rebuttal Studio
+
+面向 OpenReview rebuttal 的独立 Markdown 写作台。左侧编辑，右侧实时预览；复制按钮会复制编辑器中的原始 Markdown，不会自动改写公式。草稿保存在当前浏览器，没有账户、协作服务或投稿提交功能。MathJax 由应用自身提供；若使用 OpenReview 允许的 `/images/` 图片语法，预览会向 `openreview.net` 请求图片资源，但不会发送草稿正文。
+
+## 本地运行
+
+需要 Node.js 22.12 或更高的 22.x，或 24.x 及以上。
+
+```sh
+npm ci
+npm run dev
+npm test
+npm run build
+```
+
+## 渲染兼容范围
+
+取自 [OpenReview Web 参考提交](https://github.com/openreview/openreview-web/tree/00a445a954e656b285e39b17755ac98b5f33ae38)：
+
+- [Marked 规则](https://github.com/openreview/openreview-web/blob/00a445a954e656b285e39b17755ac98b5f33ae38/client/view.js#L4503-L4533)：GFM、普通换行、原生 HTML、图片和任务列表。
+- [DOMPurify 规则](https://github.com/openreview/openreview-web/blob/00a445a954e656b285e39b17755ac98b5f33ae38/app/AppInit.js#L31-L43)：标签白名单、属性清理和链接处理。
+- [MathJax 配置](https://github.com/openreview/openreview-web/blob/00a445a954e656b285e39b17755ac98b5f33ae38/lib/mathjax-config.js)：在 Markdown 转成 HTML 并清理之后排版；不会自动修补公式。版本固定为 Marked 15.0.6、DOMPurify 3.4.17、MathJax 3.2.2。
+- 右栏移植 OpenReview 内容区的排版规则。可用宽度、字体环境和会议字段设置可能不同，不保证像素级一模一样。提交前请在目标会议表单的 `Preview` 验证，不需要投稿来验证。
+
+`tests/openreview-renderer.test.mjs` 覆盖换行、表格、图片、HTML、任务列表、链接、TeX 预处理和 Mermaid 代码块。
+
+## 发布
+
+把项目推送到公开 GitHub 仓库的 `main` 分支。在仓库 **Settings → Pages → Build and deployment** 将来源选为 **GitHub Actions**，然后在 **Actions → Deploy to GitHub Pages** 运行工作流。之后推送到 `main` 会重新构建、测试和部署。
+
+## 许可证
+
+项目使用 `AGPL-3.0-or-later`。渲染规则和右栏样式改编自 OpenReview（© 2019–2026 OpenReview），见 `LICENSE`。这是非官方工具。
