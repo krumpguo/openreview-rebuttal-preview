@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import CodeMirror from '@uiw/react-codemirror'
 import { markdown } from '@codemirror/lang-markdown'
 import { EditorView } from '@codemirror/view'
+import { addDocument, readWorkspace, removeDocument, updateDocument, UNTITLED, WORKSPACE_KEY } from './documents'
+import type { Draft } from './documents'
 import { enqueueTypeset, loadMathJax } from './mathjax'
 import { createOpenReviewRenderer, OPENREVIEW_REVISION } from './openreview-renderer'
 import { SAMPLE } from './sample'
 
-const STORAGE_KEY = 'rebuttal-studio:draft:v1'
 const REPOSITORY = 'https://github.com/krumpguo/openreview-rebuttal-preview'
 const REFERENCE = `https://github.com/openreview/openreview-web/tree/${OPENREVIEW_REVISION}`
 const renderMarkdown = createOpenReviewRenderer(window)
@@ -15,46 +16,86 @@ const editorExtensions = [markdown(), EditorView.lineWrapping, EditorView.conten
 const editorSetup = { foldGutter: false, highlightActiveLineGutter: false, autocompletion: false }
 
 const icons: Record<string, ReactNode> = {
-  brand: <><path d="M5 4h10l4 4v12H5zM14 4v5h5M8 13h8M8 16h5" /></>,
-  github: <><path d="M9 19c-4 1.2-4-2-6-2.5m12 4v-3.2c0-.9-.3-1.5-.8-1.8 2.6-.3 5.3-1.3 5.3-5.8 0-1.3-.5-2.4-1.3-3.3.2-.3.6-1.5-.1-3.2 0 0-1-.3-3.3 1.2a11.5 11.5 0 0 0-5.7 0C6.8 2.9 5.8 3.2 5.8 3.2c-.7 1.7-.3 2.9-.1 3.2a4.8 4.8 0 0 0-1.3 3.3c0 4.5 2.7 5.5 5.3 5.8-.5.4-.8 1-.8 1.8v3.2" /></>,
-  code: <><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18" /></>,
+  file: <path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6m-6 4h4" />,
+  github: <path d="M9 19c-4 1.2-4-2-6-2.5m12 4v-3.2c0-.9-.3-1.5-.8-1.8 2.6-.3 5.3-1.3 5.3-5.8 0-1.3-.5-2.4-1.3-3.3.2-.3.6-1.5-.1-3.2 0 0-1-.3-3.3 1.2a11.5 11.5 0 0 0-5.7 0C6.8 2.9 5.8 3.2 5.8 3.2c-.7 1.7-.3 2.9-.1 3.2a4.8 4.8 0 0 0-1.3 3.3c0 4.5 2.7 5.5 5.3 5.8-.5.4-.8 1-.8 1.8v3.2" />,
+  code: <path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-15-4 18" />,
   eye: <><path d="M2 12S5.6 6 12 6s10 6 10 6-3.6 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></>,
   copy: <><rect x="7" y="7" width="13" height="13" rx="2"/><path d="M16 7V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h1"/></>,
-  example: <><path d="M7 4h7l4 4v12H7zM14 4v4h4M10 13h5m-2.5-2.5v5"/></>,
+  plus: <path d="M12 5v14M5 12h14" />,
   check: <path d="m5 12 4 4L19 6"/>,
-  lock: <><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></>,
-  link: <path d="M7 17 17 7M7 7h10v10"/>,
+  link: <path d="M7 17 17 7M7 7h10v10" />,
+  edit: <path d="m14 6 4 4M4 20l5-1L20 8a2.8 2.8 0 0 0-4-4L5 15z" />,
+  trash: <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5" />,
+  layout: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M12 5v14" /></>,
+  expand: <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" />,
+  chevron: <path d="m9 6 6 6-6 6" />,
 }
 
 function Icon({ name }: { name: string }) {
   return <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">{icons[name]}</svg>
 }
 
-function readDraft() {
-  try {
-    return localStorage.getItem(STORAGE_KEY) ?? SAMPLE
-  } catch {
-    return SAMPLE
+type DocumentAction = { kind: 'rename' | 'delete'; draft: Draft }
+type View = 'split' | 'write' | 'preview'
+
+function DocumentDialog({ action, onCancel, onConfirm }: { action: DocumentAction; onCancel: () => void; onConfirm: (title: string) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
+  const [title, setTitle] = useState(action.draft.title)
+  const isRename = action.kind === 'rename'
+  useEffect(() => {
+    dialog.current?.showModal()
+    nameInput.current?.select()
+  }, [])
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    if (!isRename || title.trim()) onConfirm(title.trim())
   }
+
+  return (
+    <dialog className="document-dialog" ref={dialog} aria-labelledby="dialog-heading" aria-describedby={isRename ? undefined : 'dialog-description'} onCancel={(event) => { event.preventDefault(); onCancel() }}>
+      <form onSubmit={submit}>
+        <h2 id="dialog-heading">{isRename ? '重命名文档' : '删除文档？'}</h2>
+        {isRename
+          ? <label className="field">文档名称<input ref={nameInput} value={title} onChange={(event) => setTitle(event.target.value)} maxLength={100} required autoFocus /></label>
+          : <p id="dialog-description">「{action.draft.title}」将从这个浏览器中移除，且无法撤销。</p>}
+        <div className="dialog-actions">
+          <button type="button" className="button secondary" onClick={onCancel} autoFocus={!isRename}>取消</button>
+          <button className={`button ${isRename ? 'primary' : 'danger'}`} disabled={isRename && !title.trim()}>{isRename ? '保存名称' : '确认删除'}</button>
+        </div>
+      </form>
+    </dialog>
+  )
 }
 
 export function App() {
-  const [source, setSource] = useState(readDraft)
+  const [workspace, setWorkspace] = useState(() => readWorkspace({ getItem: (key) => localStorage.getItem(key) }, SAMPLE))
   const [saveStatus, setSaveStatus] = useState(true)
+  const [view, setView] = useState<View>('split')
+  const [showDocuments, setShowDocuments] = useState(false)
+  const [documentAction, setDocumentAction] = useState<DocumentAction | null>(null)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'done' | 'failed'>('idle')
   const [mathError, setMathError] = useState(false)
   const [mathIssues, setMathIssues] = useState(0)
   const preview = useRef<HTMLDivElement>(null)
   const copyTimer = useRef<number | undefined>(undefined)
+  const copyRequest = useRef(0)
+  const newButton = useRef<HTMLButtonElement>(null)
+  const renameButton = useRef<HTMLButtonElement>(null)
+  const deleteButton = useRef<HTMLButtonElement>(null)
+  const active = workspace.documents.find((doc) => doc.id === workspace.activeId)
+  const activeId = active?.id
+  const source = active?.source ?? ''
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, source)
+      localStorage.setItem(WORKSPACE_KEY, JSON.stringify(workspace))
       setSaveStatus(true)
     } catch {
       setSaveStatus(false)
     }
-  }, [source])
+  }, [workspace])
 
   useEffect(() => { void loadMathJax().catch(() => setMathError(true)) }, [])
 
@@ -64,81 +105,133 @@ export function App() {
     const timer = window.setTimeout(() => {
       const element = preview.current
       if (!element) return
-      const html = source.trim() ? renderMarkdown(source) : '<em class="empty-preview">在左侧写点什么，这里会显示预览。</em>'
+      const html = source.trim() ? renderMarkdown(source) : '<em class="empty-preview">写下 Markdown 后，预览会显示在这里。</em>'
       enqueueTypeset(element, html, () => current, () => setMathError(true), () => {
         if (current) setMathIssues(element.querySelectorAll('mjx-merror, [data-mml-node="merror"]').length)
       })
     }, 100)
     return () => { current = false; window.clearTimeout(timer) }
-  }, [source])
+  }, [source, activeId, view])
 
-  useEffect(() => () => window.clearTimeout(copyTimer.current), [])
+  useEffect(() => {
+    setCopyStatus('idle')
+    return () => { copyRequest.current++; window.clearTimeout(copyTimer.current) }
+  }, [activeId])
 
   async function copySource() {
+    const request = ++copyRequest.current
     window.clearTimeout(copyTimer.current)
+    let result: 'done' | 'failed'
     try {
       await navigator.clipboard.writeText(source)
-      setCopyStatus('done')
+      result = 'done'
     } catch {
-      setCopyStatus('failed')
+      result = 'failed'
     }
-    copyTimer.current = window.setTimeout(() => setCopyStatus('idle'), 2200)
+    if (request === copyRequest.current) {
+      setCopyStatus(result)
+      copyTimer.current = window.setTimeout(() => setCopyStatus('idle'), 2200)
+    }
   }
 
-  function insertExample() {
-    if (source === SAMPLE) return
-    if (!source.trim() || window.confirm('要用示例替换当前草稿吗？')) setSource(SAMPLE)
+  function createDocument(example = false) {
+    const draft = { id: crypto.randomUUID(), title: example ? 'Rebuttal 示例' : UNTITLED, source: example ? SAMPLE : '' }
+    setWorkspace((current) => addDocument(current, draft))
+    setView('split')
+    setShowDocuments(false)
+  }
+
+  function selectDocument(id: string) {
+    setWorkspace((current) => current.activeId === id ? current : { ...current, activeId: id })
+    setShowDocuments(false)
+  }
+
+  function closeAction(confirmed: boolean, title = '') {
+    const action = documentAction
+    if (!action) return
+    if (confirmed && action.kind === 'rename') setWorkspace((current) => updateDocument(current, action.draft.id, { title }))
+    if (confirmed && action.kind === 'delete') setWorkspace((current) => removeDocument(current, action.draft.id))
+    setDocumentAction(null)
+    window.requestAnimationFrame(() => {
+      const button = action.kind === 'rename' ? renameButton.current : confirmed ? newButton.current : deleteButton.current
+      if (button?.getClientRects().length) button.focus()
+      else document.getElementById('documents-toggle')?.focus()
+    })
   }
 
   return (
-    <div className="shell">
-      <header className="site-header">
-        <div className="brand"><div className="brand-icon"><Icon name="brand" /></div><span>Rebuttal Studio</span></div>
-        <a className="github-link" href={REPOSITORY} target="_blank" rel="noreferrer"><Icon name="github" /> GitHub <Icon name="link" /></a>
-      </header>
-      <main>
-        <section className="intro" aria-labelledby="title">
-          <div>
-            <p className="eyebrow"><span /> OPENREVIEW MARKDOWN WORKSPACE</p>
-            <h1 id="title">Rebuttal 写作台<span>.</span></h1>
-            <p className="subtitle">写 Markdown，按 OpenReview 的规则检查排版；复制的始终是原始文本。</p>
-          </div>
-          <div className="actions">
-            <button className="button secondary" onClick={insertExample}><Icon name="example" />载入示例</button>
-            <button className="button primary" onClick={copySource} disabled={!source} aria-label="复制 Markdown" title="复制原始 Markdown">
-              <Icon name={copyStatus === 'done' ? 'check' : 'copy'} />{copyStatus === 'done' ? '已复制' : '复制 Markdown'}
-            </button>
-          </div>
-        </section>
-        <div className="workbench">
-          <section className="pane editor-pane" aria-labelledby="editor-heading">
-            <div className="pane-header">
-              <h2 id="editor-heading"><Icon name="code" />Markdown 源码</h2>
-              <span className="tag">WRITE</span>
-            </div>
-            <div className="editor-frame">
-              <CodeMirror value={source} onChange={setSource} extensions={editorExtensions} basicSetup={editorSetup} height="100%" />
-            </div>
-            <div className="pane-footer"><span>{source.length.toLocaleString()} 字符</span><span>{source ? source.split('\n').length : 0} 行</span></div>
-          </section>
-          <section className="pane preview-pane" aria-labelledby="preview-heading">
-            <div className="pane-header">
-              <h2 id="preview-heading"><Icon name="eye" />OpenReview 预览</h2>
-              <span className="tag live"><span /> LIVE</span>
-            </div>
-            <div className="preview-frame"><div className="openreview-preview" ref={preview} /></div>
-            <div className="pane-footer preview-footer" role="status">
-              {mathError ? <span className="warning">公式渲染不可用；Markdown 预览仍可用。</span>
-                : mathIssues ? <span className="warning">发现 {mathIssues} 处公式渲染错误</span>
-                  : <span>Marked → DOMPurify → MathJax</span>}
-              <a href="https://docs.openreview.net/reference/openreview-tex/openreview-tex-support" target="_blank" rel="noreferrer">公式写法 <Icon name="link" /></a>
-            </div>
-          </section>
+    <div className="studio">
+      <aside className="sidebar" aria-label="文档工作区">
+        <div className="sidebar-top">
+          <div className="brand"><div className="brand-icon"><Icon name="file" /></div><div><strong>Rebuttal Studio</strong><small>本地写作工作区</small></div></div>
+          <button id="documents-toggle" className="mobile-documents" aria-expanded={showDocuments} aria-controls="document-library" onClick={() => setShowDocuments(!showDocuments)}>文档 <Icon name="chevron" /></button>
         </div>
-        <p className="sr-only" role="status">{copyStatus === 'done' ? '已复制 Markdown 源码' : copyStatus === 'failed' ? '复制失败，请手动选中 Markdown 复制。' : ''}</p>
-        {copyStatus === 'failed' && <p className="copy-error">复制失败，请手动选中 Markdown 复制。</p>}
+        <div id="document-library" className={`library${showDocuments ? ' is-open' : ''}`}>
+          <button ref={newButton} className="button new-document" onClick={() => createDocument()}><Icon name="plus" />新建文档</button>
+          <nav className="document-nav" aria-labelledby="documents-heading">
+            <h2 id="documents-heading">我的文档 <span>{workspace.documents.length}</span></h2>
+            {workspace.documents.length ? <ul>{workspace.documents.map((doc) => (
+              <li key={doc.id}><button className="document-link" aria-current={doc.id === activeId ? 'page' : undefined} title={doc.title} onClick={() => selectDocument(doc.id)}><Icon name="file" /><span>{doc.title}</span></button></li>
+            ))}</ul> : <p>还没有文档</p>}
+          </nav>
+          <div className="sidebar-bottom">
+            <button className="sidebar-link" onClick={() => createDocument(true)}><Icon name="file" />新建示例文档</button>
+            <a className="sidebar-link" href={REPOSITORY} target="_blank" rel="noreferrer"><Icon name="github" />GitHub <Icon name="link" /></a>
+          </div>
+        </div>
+      </aside>
+
+      <main className="workspace">
+        {active ? <>
+          <header className="document-header">
+            <div className="document-identity">
+              <p className="eyebrow">工作区 <Icon name="chevron" /> 我的文档</p>
+              <div className="title-row">
+                <h1>{active.title}</h1>
+                <button ref={renameButton} className="icon-button" aria-label="重命名文档" title="重命名文档" onClick={() => setDocumentAction({ kind: 'rename', draft: active })}><Icon name="edit" /></button>
+                <button ref={deleteButton} className="icon-button delete-button" aria-label="删除文档" title="删除文档" onClick={() => setDocumentAction({ kind: 'delete', draft: active })}><Icon name="trash" /></button>
+              </div>
+              <p className={`save-info${saveStatus ? '' : ' warning'}`} role="status"><span />{saveStatus ? '已保存到当前浏览器' : '本地保存失败，请及时复制草稿'}</p>
+            </div>
+            <div className="actions">
+              <div className="view-picker" role="group" aria-label="显示模式">
+                <button aria-pressed={view === 'write'} onClick={() => setView('write')} title="仅编辑"><Icon name="code" />编辑</button>
+                <button aria-pressed={view === 'split'} onClick={() => setView('split')} title="分栏显示"><Icon name="layout" />分栏</button>
+                <button aria-pressed={view === 'preview'} onClick={() => setView('preview')} title="展开预览"><Icon name="expand" />预览</button>
+              </div>
+              <button className="button primary" onClick={copySource} disabled={!source} aria-label="复制 Markdown" title="复制原始 Markdown"><Icon name={copyStatus === 'done' ? 'check' : 'copy'} />{copyStatus === 'done' ? '已复制' : '复制 Markdown'}</button>
+            </div>
+          </header>
+          <div className={`workbench view-${view}`}>
+            <section className="pane editor-pane" aria-labelledby="editor-heading" hidden={view === 'preview'}>
+              <div className="pane-header"><h2 id="editor-heading"><Icon name="code" />Markdown 源码</h2><span className="tag">MARKDOWN</span></div>
+              <div className="editor-frame">
+                <CodeMirror key={active.id} value={source} onChange={(value) => setWorkspace((current) => updateDocument(current, active.id, { source: value }))} extensions={editorExtensions} basicSetup={editorSetup} height="100%" placeholder="在这里写下你的 rebuttal…" />
+              </div>
+              <div className="pane-footer"><span>{source.length.toLocaleString()} 字符</span><span>{source ? source.split('\n').length : 0} 行</span></div>
+            </section>
+            <section className="pane preview-pane" aria-labelledby="preview-heading" hidden={view === 'write'}>
+              <div className="pane-header"><h2 id="preview-heading"><Icon name="eye" />OpenReview 预览</h2><span className="tag live"><span />实时</span></div>
+              <div className="preview-frame"><div className="openreview-preview" ref={preview} /></div>
+              <div className="pane-footer preview-footer" role="status">
+                {mathError ? <span className="warning">公式渲染不可用；Markdown 预览仍可用。</span>
+                  : mathIssues ? <span className="warning">发现 {mathIssues} 处公式渲染错误</span>
+                    : <span>Marked → DOMPurify → MathJax</span>}
+                <a href="https://docs.openreview.net/reference/openreview-tex/openreview-tex-support" target="_blank" rel="noreferrer">公式写法 <Icon name="link" /></a>
+              </div>
+            </section>
+          </div>
+        </> : <div className="empty-workspace">
+          <div className="empty-icon"><Icon name="file" /></div>
+          <h1>开始写你的 rebuttal</h1>
+          <p>新建一份文档，边写 Markdown，边检查它在 OpenReview 中的排版。</p>
+          <button className="button primary" onClick={() => createDocument()}><Icon name="plus" />新建文档</button>
+        </div>}
+        <p className="sr-only" role="status">{copyStatus === 'done' ? '已复制 Markdown 源码' : ''}</p>
+        {copyStatus === 'failed' && <p className="copy-error" role="alert">复制失败，请在编辑区手动选中并复制 Markdown。</p>}
+        <footer className="workspace-footer"><span>草稿仅在当前浏览器保存，不同步或提交到 OpenReview。</span><a href={REFERENCE} target="_blank" rel="noreferrer">渲染参考 <code>{OPENREVIEW_REVISION.slice(0, 7)}</code> <Icon name="link" /></a></footer>
       </main>
-      <footer className="site-footer"><span><Icon name="lock" />{saveStatus ? '草稿保存在当前浏览器' : '本地保存不可用，请及时复制草稿'} · 不提交到 OpenReview</span><a href={REFERENCE} target="_blank" rel="noreferrer">OpenReview 渲染参考 <code>{OPENREVIEW_REVISION.slice(0, 7)}</code> <Icon name="link" /></a></footer>
+      {documentAction && <DocumentDialog action={documentAction} onCancel={() => closeAction(false)} onConfirm={(title) => closeAction(true, title)} />}
     </div>
   )
 }

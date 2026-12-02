@@ -1,6 +1,10 @@
 # Rebuttal Studio
 
-面向 OpenReview rebuttal 的独立 Markdown 写作台。左侧编辑，右侧实时预览；复制按钮会复制编辑器中的原始 Markdown，不会自动改写公式。草稿保存在当前浏览器，没有账户、协作服务或投稿提交功能。MathJax 由应用自身提供；若使用 OpenReview 允许的 `/images/` 图片语法，预览会向 `openreview.net` 请求图片资源，但不会发送草稿正文。
+[打开线上写作台](https://krumpguo.github.io/openreview-rebuttal-preview/)
+
+面向 OpenReview rebuttal 的独立 Markdown 写作台。文档侧栏支持新建、切换、重命名和删除；写作区可以切换编辑、分栏和预览模式。复制按钮保留原始 Markdown，不会自动改写公式。
+
+草稿保存在当前浏览器，旧版草稿会迁移为「原有草稿」。没有账户、云端同步或投稿提交功能。MathJax 由应用自身提供；若使用 OpenReview 允许的 `/images/` 图片语法，预览会向 `openreview.net` 请求图片资源，但不会发送草稿正文。
 
 ## 本地运行
 
