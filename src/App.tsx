@@ -198,6 +198,7 @@ export function App() {
             ))}</ul> : <p>还没有文档</p>}
           </nav>
           <div className="sidebar-bottom">
+            <div className="sidebar-stats" role="status" aria-live="polite">当前文档 <strong>{source.length.toLocaleString()}</strong> 字符</div>
             <button className="sidebar-link" onClick={() => createDocument(true)}><Icon name="file" />新建示例文档</button>
             <a className="sidebar-link" href={REPOSITORY} target="_blank" rel="noreferrer"><Icon name="github" />GitHub <Icon name="link" /></a>
           </div>

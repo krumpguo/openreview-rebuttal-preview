@@ -49,6 +49,8 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .document-link svg { flex: none; width: 16px; height: 16px; color: #b5c3fb; }
 .document-link span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-bottom { padding-top: 8px; border-top: 1px solid #39445b; display: grid; gap: 4px; }
+.sidebar-stats { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; margin: 0 0 5px; padding: 9px 8px 10px; border-bottom: 1px solid #39445b; color: #cbd5ed; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sidebar-stats strong { color: #fff; font-size: 17px; font-weight: 700; line-height: 1.25; }
 .sidebar-link { min-height: 34px; padding: 5px 8px; border: 0; background: transparent; border-radius: 6px; color: #cbd5ed; text-decoration: none; font-size: 12px; }
 .sidebar-link:hover { color: #fff; background: #2a354e; }
 .workspace { display: flex; flex-direction: column; min-width: 0; padding: 27px clamp(14px, 2.6vw, 40px) 0; width: 100%; max-width: 1680px; margin-inline: auto; }
