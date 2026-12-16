@@ -85,7 +85,9 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .tag { padding: 3px 6px; border-radius: 4px; color: #465175; background: #eff1f9; font: 600 10px/1.25 ui-monospace, monospace; }
 .tag.live { display: flex; align-items: center; gap: 5px; color: #25614c; background: #e9f4ee; font-family: inherit; }
 .editor-frame, .preview-frame { flex: 1; min-height: 0; }
-.editor-frame .cm-editor { font-size: 13px; }
+.editor-frame { display: flex; min-width: 0; overflow: hidden; }
+.editor-frame > div { flex: 1; min-width: 0; min-height: 0; }
+.editor-frame .cm-editor { height: 100%; font-size: 13px; }
 .editor-frame .cm-content { padding-block: 14px; }
 .editor-frame .cm-line { padding-inline: 10px; }
 .editor-frame .cm-scroller { font: 13px/1.68 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
