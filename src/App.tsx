@@ -5,6 +5,7 @@ import { markdown } from '@codemirror/lang-markdown'
 import { EditorView } from '@codemirror/view'
 import { addDocument, readWorkspace, removeDocument, updateDocument, UNTITLED, WORKSPACE_KEY } from './documents'
 import { compactMarkdown } from './compact'
+import { AiPanel } from './AiPanel'
 import type { Draft } from './documents'
 import { enqueueTypeset, loadMathJax } from './mathjax'
 import { createOpenReviewRenderer, OPENREVIEW_REVISION } from './openreview-renderer'
@@ -24,6 +25,7 @@ const icons: Record<string, ReactNode> = {
   copy: <><rect x="7" y="7" width="13" height="13" rx="2"/><path d="M16 7V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h1"/></>,
   plus: <path d="M12 5v14M5 12h14" />,
   compact: <path d="M8 4v4H4m12-4v4h4M4 16h4v4m12-4h-4v4" />,
+  ai: <path d="m12 3 2.4 6.6L21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4zM19 3v4m-2-2h4" />,
   check: <path d="m5 12 4 4L19 6"/>,
   link: <path d="M7 17 17 7M7 7h10v10" />,
   edit: <path d="m14 6 4 4M4 20l5-1L20 8a2.8 2.8 0 0 0-4-4L5 15z" />,
@@ -77,6 +79,7 @@ export function App() {
   const [view, setView] = useState<View>('split')
   const [showDocuments, setShowDocuments] = useState(false)
   const [documentAction, setDocumentAction] = useState<DocumentAction | null>(null)
+  const [aiOpen, setAiOpen] = useState(false)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'done' | 'failed'>('idle')
   const [compaction, setCompaction] = useState<{ docId: string; saved: number; before: number; previousSource: string | null } | null>(null)
   const [mathError, setMathError] = useState(false)
@@ -157,6 +160,20 @@ export function App() {
     setCompaction(null)
   }
 
+  function writeAiDraft(markdown: string, mode: 'new' | 'append', model?: string) {
+    if (!markdown.trim()) return
+    if (mode === 'new' || !active) {
+      const draft = { id: crypto.randomUUID(), title: `AI Rebuttal${model ? ` · ${model}` : ''}`, source: markdown.trim() }
+      setWorkspace((current) => addDocument(current, draft))
+      setShowDocuments(false)
+    } else {
+      const separator = source.trim() ? `${source.replace(/\s+$/, '')}\n\n` : ''
+      setWorkspace((current) => updateDocument(current, active.id, { source: `${separator}${markdown.trim()}` }))
+    }
+    setView('split')
+    setCompaction(null)
+  }
+
   function createDocument(example = false) {
     const draft = { id: crypto.randomUUID(), title: example ? 'Rebuttal 示例' : UNTITLED, source: example ? SAMPLE : '' }
     setWorkspace((current) => addDocument(current, draft))
@@ -223,6 +240,7 @@ export function App() {
                 <button aria-pressed={view === 'split'} onClick={() => setView('split')} title="分栏显示"><Icon name="layout" />分栏</button>
                 <button aria-pressed={view === 'preview'} onClick={() => setView('preview')} title="展开预览"><Icon name="expand" />预览</button>
               </div>
+              <button className="button secondary ai-open-button" onClick={() => setAiOpen(true)} title="上传论文和审稿意见，使用 DeepSeek 生成 rebuttal 草稿"><Icon name="ai" />AI 助手</button>
               <button className="button secondary" onClick={compactCurrentDocument} disabled={!source} title="清除多余空格、空行并合并独立公式的换行"><Icon name="compact" />清理空白</button>
               <button className="button primary" onClick={copySource} disabled={!source} aria-label="复制 Markdown" title="复制原始 Markdown"><Icon name={copyStatus === 'done' ? 'check' : 'copy'} />{copyStatus === 'done' ? '已复制' : '复制 Markdown'}</button>
             </div>
@@ -261,6 +279,7 @@ export function App() {
         <footer className="workspace-footer"><span>草稿仅在当前浏览器保存，不同步或提交到 OpenReview。</span><a href={REFERENCE} target="_blank" rel="noreferrer">渲染参考 <code>{OPENREVIEW_REVISION.slice(0, 7)}</code> <Icon name="link" /></a></footer>
       </main>
       {documentAction && <DocumentDialog action={documentAction} onCancel={() => closeAction(false)} onConfirm={(title) => closeAction(true, title)} />}
+      <AiPanel open={aiOpen} onClose={() => setAiOpen(false)} onWrite={writeAiDraft} />
     </div>
   )
 }
