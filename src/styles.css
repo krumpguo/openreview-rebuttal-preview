@@ -99,6 +99,10 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid 
 .preview-footer a svg, .workspace-footer svg { width: 13px; height: 13px; }
 .workspace-footer { display: flex; justify-content: space-between; gap: 5px 12px; flex-wrap: wrap; padding-block: 12px; color: var(--muted); font-size: 11px; }
 .warning, .copy-error { color: #a92435; }
+.compact-notice { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px 12px; margin: -5px 0 12px; padding: 8px 11px; border: 1px solid #bdd8c8; border-radius: 8px; background: #edf7f1; color: #1f5940; font-size: 12px; }
+.compact-notice.neutral { border-color: var(--line); background: #f1f4fa; color: var(--muted); }
+.notice-undo { padding: 0 4px; border: 0; background: transparent; color: var(--accent-dark); font-size: 12px; font-weight: 650; text-decoration: underline; cursor: pointer; }
+.notice-undo:hover { color: var(--accent); }
 .copy-error { margin: 8px 0 0; font-size: 12px; }
 .empty-workspace { flex: 1; min-height: 320px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 13px; }
 .empty-workspace p { margin: 0 0 4px; color: var(--muted); font-size: 14px; line-height: 1.5; }

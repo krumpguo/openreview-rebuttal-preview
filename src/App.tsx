@@ -4,6 +4,7 @@ import CodeMirror from '@uiw/react-codemirror'
 import { markdown } from '@codemirror/lang-markdown'
 import { EditorView } from '@codemirror/view'
 import { addDocument, readWorkspace, removeDocument, updateDocument, UNTITLED, WORKSPACE_KEY } from './documents'
+import { compactMarkdown } from './compact'
 import type { Draft } from './documents'
 import { enqueueTypeset, loadMathJax } from './mathjax'
 import { createOpenReviewRenderer, OPENREVIEW_REVISION } from './openreview-renderer'
@@ -22,6 +23,7 @@ const icons: Record<string, ReactNode> = {
   eye: <><path d="M2 12S5.6 6 12 6s10 6 10 6-3.6 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></>,
   copy: <><rect x="7" y="7" width="13" height="13" rx="2"/><path d="M16 7V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h1"/></>,
   plus: <path d="M12 5v14M5 12h14" />,
+  compact: <path d="M8 4v4H4m12-4v4h4M4 16h4v4m12-4h-4v4" />,
   check: <path d="m5 12 4 4L19 6"/>,
   link: <path d="M7 17 17 7M7 7h10v10" />,
   edit: <path d="m14 6 4 4M4 20l5-1L20 8a2.8 2.8 0 0 0-4-4L5 15z" />,
@@ -76,6 +78,7 @@ export function App() {
   const [showDocuments, setShowDocuments] = useState(false)
   const [documentAction, setDocumentAction] = useState<DocumentAction | null>(null)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'done' | 'failed'>('idle')
+  const [compaction, setCompaction] = useState<{ docId: string; saved: number; before: number; previousSource: string | null } | null>(null)
   const [mathError, setMathError] = useState(false)
   const [mathIssues, setMathIssues] = useState(0)
   const preview = useRef<HTMLDivElement>(null)
@@ -115,6 +118,7 @@ export function App() {
 
   useEffect(() => {
     setCopyStatus('idle')
+    setCompaction(null)
     return () => { copyRequest.current++; window.clearTimeout(copyTimer.current) }
   }, [activeId])
 
@@ -132,6 +136,25 @@ export function App() {
       setCopyStatus(result)
       copyTimer.current = window.setTimeout(() => setCopyStatus('idle'), 2200)
     }
+  }
+
+  function compactCurrentDocument() {
+    if (!active) return
+    const result = compactMarkdown(source)
+    if (result.saved <= 0) {
+      setCompaction({ docId: active.id, saved: 0, before: source.length, previousSource: null })
+      return
+    }
+    setCompaction({ docId: active.id, saved: result.saved, before: source.length, previousSource: source })
+    setWorkspace((current) => updateDocument(current, active.id, { source: result.text }))
+    setCopyStatus('idle')
+  }
+
+  function undoCompaction() {
+    if (!active || !compaction?.previousSource) return
+    const previous = compaction.previousSource
+    setWorkspace((current) => updateDocument(current, active.id, { source: previous }))
+    setCompaction(null)
   }
 
   function createDocument(example = false) {
@@ -199,14 +222,19 @@ export function App() {
                 <button aria-pressed={view === 'split'} onClick={() => setView('split')} title="分栏显示"><Icon name="layout" />分栏</button>
                 <button aria-pressed={view === 'preview'} onClick={() => setView('preview')} title="展开预览"><Icon name="expand" />预览</button>
               </div>
+              <button className="button secondary" onClick={compactCurrentDocument} disabled={!source} title="清除多余空格、空行并合并独立公式的换行"><Icon name="compact" />清理空白</button>
               <button className="button primary" onClick={copySource} disabled={!source} aria-label="复制 Markdown" title="复制原始 Markdown"><Icon name={copyStatus === 'done' ? 'check' : 'copy'} />{copyStatus === 'done' ? '已复制' : '复制 Markdown'}</button>
             </div>
           </header>
+          {compaction && <div className={`compact-notice${compaction.saved ? '' : ' neutral'}`} role="status">
+            <span>{compaction.saved ? `已清理多余空白，减少 ${compaction.saved} 个字符（${compaction.before} → ${compaction.before - compaction.saved} 字符）` : 'Markdown 已经很紧凑，没有可清理的空白。'}</span>
+            {compaction.previousSource !== null && <button className="notice-undo" onClick={undoCompaction}>撤销</button>}
+          </div>}
           <div className={`workbench view-${view}`}>
             <section className="pane editor-pane" aria-labelledby="editor-heading" hidden={view === 'preview'}>
               <div className="pane-header"><h2 id="editor-heading"><Icon name="code" />Markdown 源码</h2><span className="tag">MARKDOWN</span></div>
               <div className="editor-frame">
-                <CodeMirror key={active.id} value={source} onChange={(value) => setWorkspace((current) => updateDocument(current, active.id, { source: value }))} extensions={editorExtensions} basicSetup={editorSetup} height="100%" placeholder="在这里写下你的 rebuttal…" />
+                <CodeMirror key={active.id} value={source} onChange={(value) => { setCompaction(null); setWorkspace((current) => updateDocument(current, active.id, { source: value })) }} extensions={editorExtensions} basicSetup={editorSetup} height="100%" placeholder="在这里写下你的 rebuttal…" />
               </div>
               <div className="pane-footer"><span>{source.length.toLocaleString()} 字符</span><span>{source ? source.split('\n').length : 0} 行</span></div>
             </section>
