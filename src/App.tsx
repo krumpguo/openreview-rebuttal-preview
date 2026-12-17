@@ -78,7 +78,13 @@ function DocumentDialog({ action, onCancel, onConfirm }: { action: DocumentActio
 }
 
 export function App() {
-  const [workspace, setWorkspace] = useState(() => readWorkspace({ getItem: (key) => localStorage.getItem(key) }, SAMPLE))
+  const [workspace, renderWorkspace] = useState(() => readWorkspace({ getItem: (key) => localStorage.getItem(key) }, SAMPLE))
+  const latestWorkspace = useRef(workspace)
+  function setWorkspace(update: (current: typeof workspace) => typeof workspace) {
+    const next = update(latestWorkspace.current)
+    latestWorkspace.current = next
+    renderWorkspace(next)
+  }
   const [saveStatus, setSaveStatus] = useState(true)
   const [view, setView] = useState<View>('split')
   const [showDocuments, setShowDocuments] = useState(false)
@@ -182,6 +188,15 @@ export function App() {
     setCompaction(null)
   }
 
+  function replaceAiSource(documentId: string, expected: string, replacement: string) {
+    const current = latestWorkspace.current
+    if (current.activeId !== documentId || current.documents.find((doc) => doc.id === documentId)?.source !== expected) return false
+    setWorkspace((state) => updateDocument(state, documentId, { source: replacement }))
+    setCompaction(null)
+    setCopyStatus('idle')
+    return true
+  }
+
   function writeAiDraft(markdown: string, mode: DraftWriteMode, model?: string) {
     if (!markdown.trim()) return
     if (mode === 'new' || !active) {
@@ -273,7 +288,7 @@ export function App() {
                 <button aria-pressed={view === 'split'} onClick={() => setView('split')} title="分栏显示"><Icon name="layout" />分栏</button>
                 <button aria-pressed={view === 'preview'} onClick={() => setView('preview')} title="展开预览"><Icon name="expand" />预览</button>
               </div>
-              <button className="button secondary ai-open-button" onClick={() => setAiOpen(true)} title="上传论文和审稿意见，使用 DeepSeek 生成 rebuttal 草稿"><Icon name="ai" />AI 助手</button>
+              <button className="button secondary ai-open-button" onClick={() => setAiOpen(true)} title="使用 DeepSeek 生成 rebuttal 草稿或按指令编辑当前文档"><Icon name="ai" />AI 助手</button>
               <button className="button secondary" onClick={compactCurrentDocument} disabled={!source} title="清除多余空格、空行并合并独立公式的换行"><Icon name="compact" />清理空白</button>
               <button className="button primary" onClick={copySource} disabled={!source} aria-label="复制 Markdown" title="复制原始 Markdown"><Icon name={copyStatus === 'done' ? 'check' : 'copy'} />{copyStatus === 'done' ? '已复制' : '复制 Markdown'}</button>
             </div>
@@ -313,7 +328,7 @@ export function App() {
         <footer className="workspace-footer"><span>草稿仅在当前浏览器保存，不同步或提交到 OpenReview。</span><a href={REFERENCE} target="_blank" rel="noreferrer">渲染参考 <code>{OPENREVIEW_REVISION.slice(0, 7)}</code> <Icon name="link" /></a></footer>
       </main>
       {documentAction && <DocumentDialog action={documentAction} onCancel={() => closeAction(false)} onConfirm={(title) => closeAction(true, title)} />}
-      {workspace.documents.map((doc) => <AiPanel key={doc.id} documentId={doc.id} title={doc.title} hasDocumentContent={doc.id === activeId && !!doc.source.trim()}
+      {workspace.documents.map((doc) => <AiPanel key={doc.id} documentId={doc.id} title={doc.title} source={doc.source} onReplaceSource={replaceAiSource}
         open={aiOpen && doc.id === activeId} config={aiConfig} onSettings={changeAiSettings}
         onImportLegacy={importLegacyAi} onClose={() => setAiOpen(false)} onWrite={writeAiDraft} />)}
     </div>
