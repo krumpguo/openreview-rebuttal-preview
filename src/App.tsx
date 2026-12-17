@@ -5,7 +5,7 @@ import { markdown } from '@codemirror/lang-markdown'
 import { EditorView } from '@codemirror/view'
 import { addDocument, readWorkspace, removeDocument, updateDocument, UNTITLED, WORKSPACE_KEY } from './documents'
 import { compactMarkdown } from './compact'
-import { AiPanel } from './AiPanel'
+import { AiPanel, type DraftWriteMode } from './AiPanel'
 import { readAiConfig, removeAiSession, saveAiConfig, saveAiSession } from './ai'
 import type { AiSettings } from './ai'
 import { EditorToolbar } from './EditorToolbar'
@@ -182,15 +182,20 @@ export function App() {
     setCompaction(null)
   }
 
-  function writeAiDraft(markdown: string, mode: 'new' | 'append', model?: string) {
+  function writeAiDraft(markdown: string, mode: DraftWriteMode, model?: string) {
     if (!markdown.trim()) return
     if (mode === 'new' || !active) {
       const draft = { id: crypto.randomUUID(), title: `AI Rebuttal${model ? ` · ${model}` : ''}`, source: markdown.trim() }
       setWorkspace((current) => addDocument(current, draft))
       setShowDocuments(false)
     } else {
-      const separator = source.trim() ? `${source.replace(/\s+$/, '')}\n\n` : ''
-      setWorkspace((current) => updateDocument(current, active.id, { source: `${separator}${markdown.trim()}` }))
+      setWorkspace((current) => {
+        const target = current.documents.find((doc) => doc.id === active.id)
+        if (!target) return current
+        const existing = target.source.trimEnd()
+        const separator = mode === 'append-separated' ? '\n\n---\n\n' : '\n\n'
+        return updateDocument(current, target.id, { source: existing ? existing + separator + markdown.trim() : markdown.trim() })
+      })
     }
     setView('split')
     setCompaction(null)
@@ -308,7 +313,7 @@ export function App() {
         <footer className="workspace-footer"><span>草稿仅在当前浏览器保存，不同步或提交到 OpenReview。</span><a href={REFERENCE} target="_blank" rel="noreferrer">渲染参考 <code>{OPENREVIEW_REVISION.slice(0, 7)}</code> <Icon name="link" /></a></footer>
       </main>
       {documentAction && <DocumentDialog action={documentAction} onCancel={() => closeAction(false)} onConfirm={(title) => closeAction(true, title)} />}
-      {workspace.documents.map((doc) => <AiPanel key={doc.id} documentId={doc.id} title={doc.title}
+      {workspace.documents.map((doc) => <AiPanel key={doc.id} documentId={doc.id} title={doc.title} hasDocumentContent={doc.id === activeId && !!doc.source.trim()}
         open={aiOpen && doc.id === activeId} config={aiConfig} onSettings={changeAiSettings}
         onImportLegacy={importLegacyAi} onClose={() => setAiOpen(false)} onWrite={writeAiDraft} />)}
     </div>

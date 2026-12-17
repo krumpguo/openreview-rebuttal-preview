@@ -11,15 +11,18 @@ import {
 } from './ai'
 import type { AiConfig, AiMessage, AiSession, AiSettings } from './ai'
 
+export type DraftWriteMode = 'new' | 'append' | 'append-separated'
+
 type Props = {
   documentId: string
   title: string
+  hasDocumentContent: boolean
   config: AiConfig
   onSettings: (settings: AiSettings) => void
   onImportLegacy: (documentId: string) => AiSession | null
   open: boolean
   onClose: () => void
-  onWrite: (markdown: string, mode: 'new' | 'append', model?: string) => void
+  onWrite: (markdown: string, mode: DraftWriteMode, model?: string) => void
 }
 
 const CloseIcon = () => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
@@ -30,7 +33,18 @@ export function AiPanel(props: Props) {
   return props.open || visited ? <DocumentAssistant {...props} /> : null
 }
 
-function DocumentAssistant({ documentId, title, config, onSettings, onImportLegacy, open, onClose, onWrite }: Props) {
+function DraftActions({ hasContent, disabled, onWrite }: { hasContent: boolean; disabled: boolean; onWrite: (mode: DraftWriteMode) => void }) {
+  const [withDivider, setWithDivider] = useState(false)
+  return <>
+    <button type="button" className="button primary" onClick={() => onWrite('new')} disabled={disabled}>写入新文档</button>
+    <button type="button" className="button secondary" onClick={() => onWrite(hasContent && withDivider ? 'append-separated' : 'append')} disabled={disabled}>追加到当前文档</button>
+    {hasContent && <label className="ai-append-option" title="在已有内容和本条草稿之间插入 Markdown 水平分隔线">
+      <input type="checkbox" checked={withDivider} onChange={(event) => setWithDivider(event.target.checked)} disabled={disabled} />追加时插入分隔线
+    </label>}
+  </>
+}
+
+function DocumentAssistant({ documentId, title, hasDocumentContent, config, onSettings, onImportLegacy, open, onClose, onWrite }: Props) {
   const [ai, setAi] = useState(() => readAiSession(documentId))
   const { apiKey, model } = config.settings
   const { draftInstruction } = ai
@@ -40,7 +54,7 @@ function DocumentAssistant({ documentId, title, config, onSettings, onImportLega
   const [extracting, setExtracting] = useState<'paper' | 'reviews' | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [written, setWritten] = useState<{ id: string; mode: 'new' | 'append' } | null>(null)
+  const [written, setWritten] = useState<{ id: string; mode: DraftWriteMode } | null>(null)
   const scrollArea = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -161,7 +175,7 @@ function DocumentAssistant({ documentId, title, config, onSettings, onImportLega
     }
   }
 
-  function write(message: AiMessage, mode: 'new' | 'append') {
+  function write(message: AiMessage, mode: DraftWriteMode) {
     if (!message.rebuttal?.trim()) return
     onWrite(message.rebuttal, mode, message.model || model)
     setWritten({ id: message.id, mode })
@@ -271,8 +285,7 @@ function DocumentAssistant({ documentId, title, config, onSettings, onImportLega
                 <pre className="ai-draft-text">{message.rebuttal}</pre>
               </div>
               <div className="ai-draft-actions">
-                <button type="button" className="button primary" onClick={() => write(message, 'new')} disabled={!message.rebuttal?.trim()}>写入新文档</button>
-                <button type="button" className="button secondary" onClick={() => write(message, 'append')} disabled={!message.rebuttal?.trim()}>追加到当前文档</button>
+                <DraftActions hasContent={hasDocumentContent} disabled={!message.rebuttal?.trim()} onWrite={(mode) => write(message, mode)} />
                 {written?.id === message.id && <span className="ai-write-note" role="status">{written.mode === 'new' ? '已写入新文档' : '已追加到当前文档'}</span>}
               </div>
             </div>)}

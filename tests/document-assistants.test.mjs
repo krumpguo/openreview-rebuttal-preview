@@ -59,8 +59,9 @@ async function expectFields(paper, reviews, draft) {
 }
 const conversation = () => document.querySelector('.ai-conversation').textContent
 
-async function workspace(t) {
+async function workspace(t, initialSource) {
   localStorage.clear()
+  if (initialSource !== undefined) localStorage.setItem('rebuttal-studio:draft:v1', initialSource)
   const requests = []
   t.mock.method(globalThis, 'fetch', (_url, options) => new Promise((resolve) => {
     requests.push({
@@ -79,6 +80,31 @@ async function workspace(t) {
   await mount()
   await fill('DeepSeek API Key', 'test-only-not-a-key')
   return { requests, mount }
+}
+
+for (const [name, initial, choice, action, expected] of [
+  ['plain append is the default', 'Review.', false, '追加到当前文档', 'Review.\n\nReply.'],
+  ['selected divider separates review and reply', 'Review.\n', true, '追加到当前文档', 'Review.\n\n---\n\nReply.'],
+  ['blank document starts directly with the reply', ' \n\t', false, '追加到当前文档', 'Reply.'],
+  ['new document ignores the append option', 'Review.', true, '写入新文档', 'Reply.'],
+]) {
+  test(name, async (t) => {
+    const { requests } = await workspace(t, initial)
+    await fill('审稿意见', 'Review input')
+    await click('生成 Rebuttal')
+    await act(() => requests[0].reply('Reply.'))
+    const option = document.querySelector('.ai-draft-actions input[type="checkbox"]')
+    assert.equal(!!option, !!initial.trim())
+    if (option) assert.equal(option.checked, false)
+    if (choice) await act(() => option.click())
+    await click(action)
+    const saved = JSON.parse(localStorage.getItem('rebuttal-studio:workspace:v1'))
+    const source = saved.documents.find((doc) => doc.id === saved.activeId).source
+    assert.equal(source, expected)
+    if (action === '写入新文档') assert.equal(saved.documents.find((doc) => doc.id === 'legacy').source, initial)
+    const { createOpenReviewRenderer } = await vite.ssrLoadModule('/src/openreview-renderer.ts')
+    assert.equal(JSDOM.fragment(createOpenReviewRenderer(window)(source)).querySelectorAll('hr').length, choice && action === '追加到当前文档' ? 1 : 0)
+  })
 }
 
 test('a background reply stays with its document, and both assistants restore their own context after reload', async (t) => {
