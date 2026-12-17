@@ -6,6 +6,8 @@ import { EditorView } from '@codemirror/view'
 import { addDocument, readWorkspace, removeDocument, updateDocument, UNTITLED, WORKSPACE_KEY } from './documents'
 import { compactMarkdown } from './compact'
 import { AiPanel } from './AiPanel'
+import { EditorToolbar } from './EditorToolbar'
+import { markdownKeymap } from './editorCommands'
 import type { Draft } from './documents'
 import { enqueueTypeset, loadMathJax } from './mathjax'
 import { createOpenReviewRenderer, OPENREVIEW_REVISION } from './openreview-renderer'
@@ -14,7 +16,7 @@ import { SAMPLE } from './sample'
 const REPOSITORY = 'https://github.com/krumpguo/openreview-rebuttal-preview'
 const REFERENCE = `https://github.com/openreview/openreview-web/tree/${OPENREVIEW_REVISION}`
 const renderMarkdown = createOpenReviewRenderer(window)
-const editorExtensions = [markdown(), EditorView.lineWrapping, EditorView.contentAttributes.of({ 'aria-label': 'Markdown 源码', spellcheck: 'false' })]
+const editorExtensions = [markdown(), EditorView.lineWrapping, EditorView.contentAttributes.of({ 'aria-label': 'Markdown 源码', spellcheck: 'false' }), markdownKeymap]
 const editorSetup = { foldGutter: false, highlightActiveLineGutter: false, autocompletion: false }
 
 const icons: Record<string, ReactNode> = {
@@ -85,6 +87,7 @@ export function App() {
   const [mathError, setMathError] = useState(false)
   const [mathIssues, setMathIssues] = useState(0)
   const preview = useRef<HTMLDivElement>(null)
+  const editorView = useRef<EditorView | null>(null)
   const copyTimer = useRef<number | undefined>(undefined)
   const copyRequest = useRef(0)
   const newButton = useRef<HTMLButtonElement>(null)
@@ -252,8 +255,9 @@ export function App() {
           <div className={`workbench view-${view}`}>
             <section className="pane editor-pane" aria-labelledby="editor-heading" hidden={view === 'preview'}>
               <div className="pane-header"><h2 id="editor-heading"><Icon name="code" />Markdown 源码</h2><span className="tag">MARKDOWN</span></div>
+              <EditorToolbar view={editorView} />
               <div className="editor-frame">
-                <CodeMirror key={active.id} value={source} onChange={(value) => { setCompaction(null); setWorkspace((current) => updateDocument(current, active.id, { source: value })) }} extensions={editorExtensions} basicSetup={editorSetup} height="100%" placeholder="在这里写下你的 rebuttal…" />
+                <CodeMirror key={active.id} value={source} onChange={(value) => { setCompaction(null); setWorkspace((current) => updateDocument(current, active.id, { source: value })) }} extensions={editorExtensions} basicSetup={editorSetup} height="100%" placeholder="在这里写下你的 rebuttal…" onCreateEditor={(view) => { editorView.current = view }} />
               </div>
               <div className="pane-footer"><span>{source.length.toLocaleString()} 字符</span><span>{source ? source.split('\n').length : 0} 行</span></div>
             </section>
