@@ -1,6 +1,35 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { MODEL_OPTIONS, blankExperimentConclusions, parseAssistantContent } from '../src/ai.ts'
+import { AI_STORAGE_KEY, MODEL_OPTIONS, blankExperimentConclusions, parseAssistantContent, readAiConfig, readAiSession, removeAiSession, saveAiConfig, saveAiSession } from '../src/ai.ts'
+import { JSDOM } from 'jsdom'
+
+test('legacy context stays unassigned; settings survive importing it into one document', (t) => {
+  const dom = new JSDOM('', { url: 'https://studio.test' })
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: dom.window.localStorage })
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original)
+    else delete globalThis.localStorage
+    dom.window.close()
+  })
+  const settings = { apiKey: 'test-only', model: MODEL_OPTIONS[1].id }
+  localStorage.setItem(AI_STORAGE_KEY, JSON.stringify({ ...settings, paper: 'legacy paper', reviews: 'legacy review' }))
+  const { legacy } = readAiConfig()
+  assert.equal(legacy.paper, 'legacy paper')
+  const empty = readAiSession('B')
+  assert.equal(empty.reviews, '')
+  assert.deepEqual(readAiSession('A'), empty)
+  saveAiSession('A', legacy)
+  saveAiConfig({ settings, legacy: null })
+  assert.deepEqual(readAiConfig(), { settings, legacy: null })
+  assert.deepEqual(readAiSession('A'), legacy)
+  assert.deepEqual(readAiSession('B'), empty)
+  saveAiSession('B', { ...empty, draftInstruction: 'B only' })
+  removeAiSession('A')
+  assert.deepEqual(readAiSession('A'), empty)
+  assert.equal(readAiSession('B').draftInstruction, 'B only')
+  assert.deepEqual(readAiConfig().settings, settings)
+})
 
 test('parses structured JSON advice and draft', () => {
   const result = parseAssistantContent('{"advice":"需要补充消融实验","rebuttal":"| Method | Metric | Result | Conclusion |\\n| --- | --- | --- | --- |\\n| [待填：方法名] | [待填：指标] | [待填：实验结果] |  |"}')

@@ -16,13 +16,14 @@ export type AiMessage = {
   rebuttal?: string
 }
 
-export type AiState = {
-  apiKey: string
-  model: string
+export type AiSettings = { apiKey: string; model: string }
+export type AiSession = {
   paper: string
   reviews: string
   messages: AiMessage[]
+  draftInstruction: string
 }
+export type AiConfig = { settings: AiSettings; legacy: AiSession | null }
 
 export const FIRST_INSTRUCTION = '请阅读上述论文和审稿意见，逐条给出修改建议，并写出可直接使用的 Rebuttal 草稿。需要补充实验的地方，请按系统要求用表格列出实验方案，结果留占位符，结论留空。严格返回 JSON。'
 
@@ -41,32 +42,59 @@ const SYSTEM_PROMPT = `你是资深的机器学习会议作者，正在 OpenRevi
 - 如果论文材料缺少回答某个问题所需的信息，在 advice 中请作者确认，rebuttal 中只写可以诚实表述的内容。
 `
 
-export function readAiState(): AiState {
-  const defaults: AiState = { apiKey: '', model: MODEL_OPTIONS[0].id, paper: '', reviews: '', messages: [] }
+function readRecord(key: string): Partial<AiSettings & AiSession> {
   try {
-    const saved = JSON.parse(localStorage.getItem(AI_STORAGE_KEY) || 'null') as Partial<AiState> | null
-    if (!saved || typeof saved !== 'object') return defaults
-    return {
-      apiKey: typeof saved.apiKey === 'string' ? saved.apiKey : '',
-      model: typeof saved.model === 'string' && saved.model ? saved.model : defaults.model,
-      paper: typeof saved.paper === 'string' ? saved.paper : '',
-      reviews: typeof saved.reviews === 'string' ? saved.reviews : '',
-      messages: Array.isArray(saved.messages) ? saved.messages.filter((message): message is AiMessage =>
-        !!message && typeof message === 'object' && typeof message.id === 'string'
-        && (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string'
-        && typeof message.display === 'string') : [],
-    }
+    return JSON.parse(localStorage.getItem(key) || 'null') ?? {}
   } catch {
-    return defaults
+    return {}
   }
 }
 
-export function saveAiState(state: AiState) {
-  try {
-    localStorage.setItem(AI_STORAGE_KEY, JSON.stringify(state))
-  } catch {
-    // The conversation still works in memory when browser storage is unavailable.
+function parseSession(saved: Partial<AiSession>): AiSession {
+  return {
+    paper: typeof saved.paper === 'string' ? saved.paper : '',
+    reviews: typeof saved.reviews === 'string' ? saved.reviews : '',
+    draftInstruction: typeof saved.draftInstruction === 'string' ? saved.draftInstruction : '',
+    messages: Array.isArray(saved.messages) ? saved.messages.filter((m): m is AiMessage =>
+      !!m && typeof m.id === 'string' && (m.role === 'user' || m.role === 'assistant')
+      && typeof m.content === 'string' && typeof m.display === 'string'
+      && [m.model, m.advice, m.rebuttal].every((s) => s === undefined || typeof s === 'string')) : [],
   }
+}
+
+export function hasAiContext(session: AiSession) {
+  return !!(session.paper || session.reviews || session.draftInstruction || session.messages.length)
+}
+
+export function readAiConfig(): AiConfig {
+  const saved = readRecord(AI_STORAGE_KEY)
+  const legacy = parseSession(saved)
+  return {
+    settings: {
+      apiKey: typeof saved.apiKey === 'string' ? saved.apiKey : '',
+      model: (MODEL_OPTIONS.find((m) => m.id === saved.model) ?? MODEL_OPTIONS[0]).id,
+    },
+    legacy: hasAiContext(legacy) ? legacy : null,
+  }
+}
+
+export function saveAiConfig({ settings, legacy }: AiConfig) {
+  localStorage.setItem(AI_STORAGE_KEY, JSON.stringify({ ...settings, ...legacy }))
+}
+
+const sessionKey = (documentId: string) => `rebuttal-studio:ai:document:v1:${documentId}`
+
+export function readAiSession(documentId: string): AiSession {
+  return parseSession(readRecord(sessionKey(documentId)))
+}
+
+export function saveAiSession(documentId: string, session: AiSession) {
+  if (hasAiContext(session)) localStorage.setItem(sessionKey(documentId), JSON.stringify(session))
+  else removeAiSession(documentId)
+}
+
+export function removeAiSession(documentId: string) {
+  localStorage.removeItem(sessionKey(documentId))
 }
 
 function splitTableCells(line: string): string[] {
@@ -142,6 +170,7 @@ export async function requestRebuttal(input: {
   reviews: string
   history: AiMessage[]
   instruction: string
+  signal?: AbortSignal
 }): Promise<string> {
   const materials = [
     input.paper.trim() ? `【论文材料】\n${input.paper.trim()}` : '【论文材料】\n（用户未提供论文正文）',
@@ -150,6 +179,7 @@ export async function requestRebuttal(input: {
 
   const response = await fetch(DEEPSEEK_ENDPOINT, {
     method: 'POST',
+    signal: input.signal,
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${input.apiKey}`,

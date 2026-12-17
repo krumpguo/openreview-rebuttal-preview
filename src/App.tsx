@@ -6,6 +6,8 @@ import { EditorView } from '@codemirror/view'
 import { addDocument, readWorkspace, removeDocument, updateDocument, UNTITLED, WORKSPACE_KEY } from './documents'
 import { compactMarkdown } from './compact'
 import { AiPanel } from './AiPanel'
+import { readAiConfig, removeAiSession, saveAiConfig, saveAiSession } from './ai'
+import type { AiSettings } from './ai'
 import { EditorToolbar } from './EditorToolbar'
 import { markdownKeymap } from './editorCommands'
 import type { Draft } from './documents'
@@ -65,7 +67,7 @@ function DocumentDialog({ action, onCancel, onConfirm }: { action: DocumentActio
         <h2 id="dialog-heading">{isRename ? '重命名文档' : '删除文档？'}</h2>
         {isRename
           ? <label className="field">文档名称<input ref={nameInput} value={title} onChange={(event) => setTitle(event.target.value)} maxLength={100} required autoFocus /></label>
-          : <p id="dialog-description">「{action.draft.title}」将从这个浏览器中移除，且无法撤销。</p>}
+          : <p id="dialog-description">「{action.draft.title}」及其 AI 助手材料和对话将从这个浏览器中移除，且无法撤销。</p>}
         <div className="dialog-actions">
           <button type="button" className="button secondary" onClick={onCancel} autoFocus={!isRename}>取消</button>
           <button className={`button ${isRename ? 'primary' : 'danger'}`} disabled={isRename && !title.trim()}>{isRename ? '保存名称' : '确认删除'}</button>
@@ -82,6 +84,7 @@ export function App() {
   const [showDocuments, setShowDocuments] = useState(false)
   const [documentAction, setDocumentAction] = useState<DocumentAction | null>(null)
   const [aiOpen, setAiOpen] = useState(false)
+  const [aiConfig, setAiConfig] = useState(readAiConfig)
   const [copyStatus, setCopyStatus] = useState<'idle' | 'done' | 'failed'>('idle')
   const [compaction, setCompaction] = useState<{ docId: string; saved: number; before: number; previousSource: string | null } | null>(null)
   const [mathError, setMathError] = useState(false)
@@ -127,6 +130,22 @@ export function App() {
     setCompaction(null)
     return () => { copyRequest.current++; window.clearTimeout(copyTimer.current) }
   }, [activeId])
+
+  function changeAiSettings(settings: AiSettings) {
+    const next = { ...aiConfig, settings }
+    setAiConfig(next)
+    saveAiConfig(next)
+  }
+
+  function importLegacyAi(documentId: string) {
+    const legacy = aiConfig.legacy
+    if (!legacy) return null
+    saveAiSession(documentId, legacy)
+    const next = { ...aiConfig, legacy: null }
+    saveAiConfig(next)
+    setAiConfig(next)
+    return legacy
+  }
 
   async function copySource() {
     const request = ++copyRequest.current
@@ -193,7 +212,13 @@ export function App() {
     const action = documentAction
     if (!action) return
     if (confirmed && action.kind === 'rename') setWorkspace((current) => updateDocument(current, action.draft.id, { title }))
-    if (confirmed && action.kind === 'delete') setWorkspace((current) => removeDocument(current, action.draft.id))
+    if (confirmed && action.kind === 'delete') {
+      try { removeAiSession(action.draft.id) } catch {
+        window.alert('无法移除本地助手记录，文档尚未删除。请检查浏览器是否允许本地存储。')
+        return
+      }
+      setWorkspace((current) => removeDocument(current, action.draft.id))
+    }
     setDocumentAction(null)
     window.requestAnimationFrame(() => {
       const button = action.kind === 'rename' ? renameButton.current : confirmed ? newButton.current : deleteButton.current
@@ -283,7 +308,9 @@ export function App() {
         <footer className="workspace-footer"><span>草稿仅在当前浏览器保存，不同步或提交到 OpenReview。</span><a href={REFERENCE} target="_blank" rel="noreferrer">渲染参考 <code>{OPENREVIEW_REVISION.slice(0, 7)}</code> <Icon name="link" /></a></footer>
       </main>
       {documentAction && <DocumentDialog action={documentAction} onCancel={() => closeAction(false)} onConfirm={(title) => closeAction(true, title)} />}
-      <AiPanel open={aiOpen} onClose={() => setAiOpen(false)} onWrite={writeAiDraft} />
+      {workspace.documents.map((doc) => <AiPanel key={doc.id} documentId={doc.id} title={doc.title}
+        open={aiOpen && doc.id === activeId} config={aiConfig} onSettings={changeAiSettings}
+        onImportLegacy={importLegacyAi} onClose={() => setAiOpen(false)} onWrite={writeAiDraft} />)}
     </div>
   )
 }

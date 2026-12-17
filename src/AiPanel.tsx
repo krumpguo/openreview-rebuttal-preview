@@ -4,13 +4,19 @@ import {
   FIRST_INSTRUCTION,
   MODEL_OPTIONS,
   parseAssistantContent,
-  readAiState,
+  hasAiContext,
+  readAiSession,
   requestRebuttal,
-  saveAiState,
+  saveAiSession,
 } from './ai'
-import type { AiMessage, AiState } from './ai'
+import type { AiConfig, AiMessage, AiSession, AiSettings } from './ai'
 
 type Props = {
+  documentId: string
+  title: string
+  config: AiConfig
+  onSettings: (settings: AiSettings) => void
+  onImportLegacy: (documentId: string) => AiSession | null
   open: boolean
   onClose: () => void
   onWrite: (markdown: string, mode: 'new' | 'append', model?: string) => void
@@ -18,9 +24,18 @@ type Props = {
 
 const CloseIcon = () => <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="m6 6 12 12M18 6 6 18" /></svg>
 
-export function AiPanel({ open, onClose, onWrite }: Props) {
-  const [ai, setAi] = useState<AiState>(readAiState)
-  const [draftInstruction, setDraftInstruction] = useState('')
+export function AiPanel(props: Props) {
+  const [visited, setVisited] = useState(false)
+  useEffect(() => { if (props.open) setVisited(true) }, [props.open])
+  return props.open || visited ? <DocumentAssistant {...props} /> : null
+}
+
+function DocumentAssistant({ documentId, title, config, onSettings, onImportLegacy, open, onClose, onWrite }: Props) {
+  const [ai, setAi] = useState(() => readAiSession(documentId))
+  const { apiKey, model } = config.settings
+  const { draftInstruction } = ai
+  const [saveFailed, setSaveFailed] = useState(false)
+  const pendingRequest = useRef<AbortController | null>(null)
   const [materialsOpen, setMaterialsOpen] = useState(() => !ai.paper && !ai.reviews)
   const [extracting, setExtracting] = useState<'paper' | 'reviews' | null>(null)
   const [loading, setLoading] = useState(false)
@@ -29,8 +44,15 @@ export function AiPanel({ open, onClose, onWrite }: Props) {
   const scrollArea = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    saveAiState(ai)
-  }, [ai])
+    try {
+      saveAiSession(documentId, ai)
+      setSaveFailed(false)
+    } catch {
+      setSaveFailed(true)
+    }
+  }, [documentId, ai])
+
+  useEffect(() => () => pendingRequest.current?.abort(), [])
 
   useEffect(() => {
     if (!open) return
@@ -48,7 +70,21 @@ export function AiPanel({ open, onClose, onWrite }: Props) {
 
   if (!open) return null
 
-  const update = (patch: Partial<AiState>) => setAi((current) => ({ ...current, ...patch }))
+  const update = (patch: Partial<AiSession>) => setAi((current) => ({ ...current, ...patch }))
+  const setDraftInstruction = (value: string) => update({ draftInstruction: value })
+
+  function changeSettings(patch: Partial<AiSettings>) {
+    try { onSettings({ ...config.settings, ...patch }) }
+    catch { setError('设置未能保存到浏览器，刷新后需要重新填写。') }
+  }
+
+  function importLegacy() {
+    if (hasAiContext(ai) || loading || extracting) return
+    try {
+      const session = onImportLegacy(documentId)
+      if (session) setAi(session)
+    } catch { setError('未能完成导入，请检查浏览器存储空间。旧版记录仍保留。') }
+  }
 
   async function handleFile(kind: 'paper' | 'reviews', file: File | undefined) {
     if (!file) return
@@ -67,9 +103,9 @@ export function AiPanel({ open, onClose, onWrite }: Props) {
   }
 
   async function send() {
-    if (loading) return
+    if (pendingRequest.current || extracting) return
     const custom = draftInstruction.trim()
-    if (!ai.apiKey.trim()) {
+    if (!apiKey.trim()) {
       setError('请先填写 DeepSeek API Key。可到 platform.deepseek.com 的 API Keys 页面创建。')
       return
     }
@@ -94,44 +130,45 @@ export function AiPanel({ open, onClose, onWrite }: Props) {
     setError('')
     setWritten(null)
     setLoading(true)
+    const controller = new AbortController()
+    pendingRequest.current = controller
     try {
       const content = await requestRebuttal({
-        apiKey: ai.apiKey.trim(),
-        model: ai.model,
-        paper: ai.paper,
-        reviews: ai.reviews,
-        history: ai.messages,
-        instruction,
+        apiKey: apiKey.trim(), model, paper: ai.paper, reviews: ai.reviews,
+        history: ai.messages, instruction, signal: controller.signal,
       })
+      if (controller.signal.aborted) return
       const parsed = parseAssistantContent(content)
       const assistant: AiMessage = {
         id: crypto.randomUUID(),
         role: 'assistant',
         content,
         display: '',
-        model: ai.model,
+        model,
         advice: parsed.advice,
         rebuttal: parsed.rebuttal,
       }
       setAi((current) => ({ ...current, messages: [...current.messages, assistant] }))
       if (isFirst) setMaterialsOpen(false)
     } catch (cause) {
+      if (controller.signal.aborted) return
       setAi((current) => ({ ...current, messages: current.messages.filter((message) => message.id !== userMessage.id) }))
       setDraftInstruction(custom)
       setError(cause instanceof Error ? cause.message : '请求失败，请稍后重试。')
     } finally {
+      pendingRequest.current = null
       setLoading(false)
     }
   }
 
   function write(message: AiMessage, mode: 'new' | 'append') {
     if (!message.rebuttal?.trim()) return
-    onWrite(message.rebuttal, mode, message.model || ai.model)
+    onWrite(message.rebuttal, mode, message.model || model)
     setWritten({ id: message.id, mode })
   }
 
   function clearMessages() {
-    if (ai.messages.length && !window.confirm('清空与 AI 的对话记录吗？已经写入左侧的文档不会被删除。')) return
+    if (ai.messages.length && !window.confirm('清空当前文档的 AI 对话吗？论文材料、已写入的草稿和其他文档的对话不会被删除。')) return
     update({ messages: [] })
     setWritten(null)
   }
@@ -149,25 +186,31 @@ export function AiPanel({ open, onClose, onWrite }: Props) {
         <div>
           <span className="ai-kicker">DEEPSEEK</span>
           <h2>AI Rebuttal 助手</h2>
+          <p className="ai-hint ai-document-title" title={title}>当前文档：{title}</p>
         </div>
         <button className="icon-button" onClick={onClose} aria-label="关闭 AI 助手" title="关闭"><CloseIcon /></button>
       </header>
 
       <div className="ai-scroll" ref={scrollArea}>
+        {saveFailed && <p className="ai-error" role="alert">当前文档的助手记录未能保存，请在关闭页面前复制重要内容。</p>}
+        {config.legacy && !hasAiContext(ai) && <section className="ai-materials">
+          <p className="ai-hint">检测到旧版共用的材料和对话。只将它们导入一份文档；不导入即可从空白开始。</p>
+          <button type="button" className="ai-link-button" disabled={loading || !!extracting} onClick={importLegacy}>导入旧版记录到当前文档</button>
+        </section>}
         <section className="ai-settings" aria-label="API 设置">
           <div className="ai-field">
             <label htmlFor="ai-api-key">DeepSeek API Key</label>
             <div className="ai-key-row">
-              <input id="ai-api-key" type="password" value={ai.apiKey} onChange={(event) => update({ apiKey: event.target.value })} placeholder="sk-..." autoComplete="off" spellCheck={false} disabled={loading} />
-              <button type="button" className="ai-link-button" onClick={() => update({ apiKey: '' })} disabled={!ai.apiKey || loading}>清除</button>
+              <input id="ai-api-key" type="password" value={apiKey} onChange={(event) => changeSettings({ apiKey: event.target.value })} placeholder="sk-..." autoComplete="off" spellCheck={false} disabled={loading} />
+              <button type="button" className="ai-link-button" onClick={() => changeSettings({ apiKey: '' })} disabled={!apiKey || loading}>清除</button>
             </div>
           </div>
           <label className="ai-field">模型版本
-            <select value={ai.model} onChange={(event) => update({ model: event.target.value })} disabled={loading}>
-              {MODEL_OPTIONS.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
+            <select value={model} onChange={(event) => changeSettings({ model: event.target.value })} disabled={loading}>
+              {MODEL_OPTIONS.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
             </select>
           </label>
-          <p className="ai-hint">密钥只保存在当前浏览器，不会写入 GitHub。论文与审稿意见会发送给 DeepSeek API，请确认目标会议允许。 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">获取 API Key</a></p>
+          <p className="ai-hint">所有文档共用密钥和模型；材料与对话按文档单独保存在此浏览器。发送时仅将本助手的材料和对话发给 DeepSeek，请确认目标会议允许。 <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">获取 API Key</a></p>
         </section>
 
         <section className="ai-materials" aria-labelledby="ai-materials-heading">
